@@ -5,6 +5,7 @@ import {
   PublicPassRecord,
   validateRegistrationInput,
 } from '../shared/registration';
+import { isJsonResponse } from '../utils/firebaseErrors';
 import { FoodPassCard } from './FoodPassCard';
 
 interface RegistrationFormProps {
@@ -141,6 +142,12 @@ export function RegistrationForm({ meta, onSuccess }: RegistrationFormProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+      if (!isJsonResponse(res.headers.get('content-type'))) {
+        setSubmitError(
+          'The registration backend is not reachable at this URL. If hosted on GitHub Pages, please deploy this app with its Node.js server running.',
+        );
+        return;
+      }
       const data = (await res.json()) as {
         pass?: PublicPassRecord;
         passToken?: string;

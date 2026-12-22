@@ -4,6 +4,7 @@ import {
   Bell,
   Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   FileSpreadsheet,
   Link2,
@@ -22,10 +23,17 @@ import {
   formatRegistrationDate,
 } from '../shared/registration';
 import {
+  firebaseInitError,
+  firebaseProjectId,
   initOrganizerAuth,
   signInOrganizerWithGoogle,
   signOutOrganizer,
 } from '../lib/firebaseAuth';
+import {
+  type FormattedAuthError,
+  formatFirebaseAuthError,
+  isJsonResponse,
+} from '../utils/firebaseErrors';
 import {
   createFoodCompetitionSheet,
   sendOrganizerNotificationViaGmail,
@@ -97,7 +105,12 @@ export function OrganizerDesk({ meta, onMetaUpdated }: OrganizerDeskProps) {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [needsAuth, setNeedsAuth] = useState(true);
   const [isSigningIn, setIsSigningIn] = useState(false);
-  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<FormattedAuthError | null>(
+    firebaseInitError
+      ? { code: 'auth/config-missing', message: firebaseInitError }
+      : null,
+  );
+  const [copiedDomain, setCopiedDomain] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
 
@@ -134,7 +147,16 @@ export function OrganizerDesk({ meta, onMetaUpdated }: OrganizerDeskProps) {
       if (res.status === 401) {
         setNeedsAuth(true);
         setToken(null);
-        setAuthNotice('Your Google session expired. Please sign in again.');
+        setAuthNotice({
+          code: 'auth/session-expired',
+          message: 'Your Google session expired. Please sign in again.',
+        });
+        return;
+      }
+      if (!isJsonResponse(res.headers.get('content-type'))) {
+        setApiError(
+          'The backend API is not running at this URL. If you deployed this repository to a static host like GitHub Pages, deploy it on a Node.js host running "npm run build && npm start" instead.',
+        );
         return;
       }
       const data = (await res.json()) as {
@@ -192,16 +214,28 @@ export function OrganizerDesk({ meta, onMetaUpdated }: OrganizerDeskProps) {
     setIsSigningIn(true);
     setAuthNotice(null);
     setApiError(null);
+    setCopiedDomain(false);
     try {
       const result = await signInOrganizerWithGoogle();
       setUser(result.user);
       setToken(result.accessToken);
       setNeedsAuth(false);
       await fetchAdminData(result.accessToken);
-    } catch {
-      setAuthNotice('Sign-in was cancelled or blocked. Please allow pop-ups and try again.');
+    } catch (err) {
+      const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+      setAuthNotice(formatFirebaseAuthError(err, hostname, firebaseProjectId));
     } finally {
       setIsSigningIn(false);
+    }
+  };
+
+  const handleCopyHostname = async (hostname: string) => {
+    try {
+      await navigator.clipboard.writeText(hostname);
+      setCopiedDomain(true);
+      setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      // Clipboard unavailable
     }
   };
 
@@ -581,9 +615,44 @@ export function OrganizerDesk({ meta, onMetaUpdated }: OrganizerDeskProps) {
           {authNotice && (
             <div
               role="alert"
-              className="mt-5 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-4 py-3 text-sm text-[#991B1B] text-left"
+              className="mt-5 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-4 py-3 text-sm text-[#991B1B] text-left space-y-2.5"
             >
-              {authNotice}
+              <p className="leading-relaxed">{authNotice.message}</p>
+              {(authNotice.unauthorizedHostname || authNotice.consoleUrl) && (
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  {authNotice.unauthorizedHostname && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyHostname(authNotice.unauthorizedHostname!)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#F3B7B7] bg-white hover:bg-[#FFF7F7] text-xs font-semibold text-[#7A1F2B] cursor-pointer"
+                    >
+                      {copiedDomain ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-[#1F6B4A]" />
+                          Copied domain
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          Copy {authNotice.unauthorizedHostname}
+                        </>
+                      )}
+                    </button>
+                  )}
+                  {authNotice.consoleUrl && (
+                    <a
+                      href={authNotice.consoleUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-[#F3B7B7] bg-white hover:bg-[#FFF7F7] text-xs font-semibold text-[#7A1F2B]"
+                    >
+                      Open Firebase Auth Settings
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+              )}
+              <p className="text-[11px] text-[#7F1D1D]/80 font-mono">{authNotice.code}</p>
             </div>
           )}
 

@@ -5,7 +5,6 @@ import path from 'path';
 import crypto from 'crypto';
 import ExcelJS from 'exceljs';
 import nodemailer from 'nodemailer';
-import { createServer as createViteServer } from 'vite';
 import {
   EVENT_DEFAULTS,
   OrganizerRegistrationRecord,
@@ -865,6 +864,11 @@ async function createApp() {
     res.json({ deletedPassId: removed.passId, total: records.length });
   });
 
+  // Return JSON 404 for unknown API routes before SPA fallback
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
   // Frontend serving
   const isProd = process.env.NODE_ENV === 'production';
   if (isProd) {
@@ -874,6 +878,7 @@ async function createApp() {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
